@@ -120,6 +120,15 @@
   .sum b { display: block; font-size: 18px; }
   .sum small { font-size: 12px; color: var(--sub); }
 
+  /* LINE のお知らせ */
+  .card-title { font-size: 17px; font-weight: 700; }
+  a.big { box-sizing: border-box; text-align: center; text-decoration: none; }
+  .steps { margin: 4px 0 0; padding-left: 1.4em; display: grid; gap: 14px; }
+  .steps li { font-size: 15px; }
+  .steps li > .big { margin-top: 8px; }
+  .steps p { margin: 4px 0 0; font-size: 13px; color: var(--sub); }
+  .code { font-size: 30px; font-weight: 700; letter-spacing: .3em; text-align: center; margin-top: 8px; padding: 6px 0 6px .3em; background: var(--off); border-radius: 10px; }
+
   .toast {
     position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%) translateY(20px);
     background: var(--text); color: var(--card); padding: 10px 16px; border-radius: 99px;
@@ -200,6 +209,32 @@
       </div>
       <div class="sum" id="sum"></div>
     </section>
+
+    <!-- LINE のお知らせ(会社の側の準備ができているときだけ出す) -->
+    <section class="card" id="lineCard" aria-labelledby="lineTitle" hidden>
+      <div class="card-title" id="lineTitle">LINE のお知らせ</div>
+      <div class="status" id="lineStatus"></div>
+      <button class="big" id="btnLine">LINE とつなぐ</button>
+      <div id="lineSteps" hidden>
+        <ol class="steps">
+          <li id="lineStepAdd">
+            友だち追加をする(済んでいれば、とばしてよい)
+            <a class="big" id="lineAdd" target="_blank" rel="noopener">友だち追加する</a>
+          </li>
+          <li>
+            合言葉を LINE で送る
+            <a class="big" id="lineSend" target="_blank" rel="noopener">合言葉を LINE で送る</a>
+            <p id="lineSendHint"></p>
+            <div class="code" id="lineCode" aria-label="合言葉"></div>
+            <p id="lineUntil"></p>
+          </li>
+          <li>LINE に「つなぎました」と返事が来たら、終わりです</li>
+        </ol>
+        <div class="err" id="lineErr" role="alert"></div>
+        <button class="link" id="btnLineClose">とじる</button>
+      </div>
+      <button class="link" id="btnLineAgain" hidden>つなぎ直す(LINE を変えたとき)</button>
+    </section>
   </div>
 </main>
 
@@ -274,6 +309,8 @@ function periodOf(d) {
 // 締めた月か(締めたら本人は直せない)
 const periodKey = d => { const e = periodOf(d).end; return `${e.getFullYear()}-${pad(e.getMonth() + 1)}`; };
 const isClosed = d => !!store.closed[periodKey(d)];
+// 使い始めの日(これより前は出さない。11月支給分までは別の方法で締めた)
+const beforeStart = d => !!store.start && ymd(d) < store.start;
 // 祝日の名前(なければ '')
 const holName = d => (store.hol && store.hol[ymd(d)]) || '';
 // 出勤日か:事務の指定があればそれ。なければ平日は出勤・土日と祝日は休み
@@ -394,6 +431,7 @@ function renderCalendar() {
   // 休みの予定を入れられるよう、3か月先まで見られる
   const cur = periodOf(today).end;
   $('next').disabled = viewPeriod.end >= new Date(cur.getFullYear(), cur.getMonth() + CONFIG.aheadMonths, 15);
+  $('prev').disabled = beforeStart(addDays(start, -1));   // 使い始めの日より前の月には戻らない
 
   const grid = $('grid');
   grid.innerHTML = '';
@@ -405,7 +443,7 @@ function renderCalendar() {
     const cell = document.createElement('button');
     cell.type = 'button';
     cell.className = 'cell';
-    if (d < start || d > end) {
+    if (d < start || d > end || beforeStart(d)) {
       cell.classList.add('out');
       cell.tabIndex = -1;
       grid.appendChild(cell);
@@ -447,7 +485,49 @@ function renderCalendar() {
     `<div><b>${miss}日</b><small>まだの日</small></div>`;
 }
 
-function render() { renderEntry(); renderCalendar(); }
+// LINE のお知らせ
+let lineInfo = { ready: false, linked: false };   // ready=会社の側の準備ができている/linked=つないである
+let lineCode = null;                              // 出した合言葉 { code, until, add, send }
+function renderLine() {
+  $('lineCard').hidden = !lineInfo.ready;
+  if (!lineInfo.ready) return;
+  const st = $('lineStatus');
+  st.className = 'status' + (lineInfo.linked ? ' done' : '');
+  st.textContent = lineInfo.linked
+    ? 'つないであります。出勤日に入れ忘れがあると、次の朝7時ごろ LINE にお知らせが届きます。'
+    : '出勤日に入れ忘れがあると、次の朝7時ごろ LINE でお知らせします。使うときは、LINE とつないでください。';
+  $('btnLine').hidden = lineInfo.linked || !!lineCode;
+  $('btnLineAgain').hidden = !lineInfo.linked || !!lineCode;
+  $('lineSteps').hidden = !lineCode;
+  if (!lineCode) return;
+  $('lineStepAdd').hidden = !lineCode.add;
+  if (lineCode.add) $('lineAdd').href = lineCode.add;
+  $('lineSend').hidden = !lineCode.send;
+  if (lineCode.send) $('lineSend').href = lineCode.send;
+  $('lineSendHint').textContent = lineCode.send
+    ? '押すと LINE が開き、合言葉が入った状態になります。そのまま送ってください。うまく開かないときは、下の6けたを送ってください。'
+    : '事務から聞いた LINE 公式アカウントに、下の6けたを送ってください。';
+  $('lineCode').textContent = lineCode.code;
+  $('lineUntil').textContent = `${lineCode.until} まで使えます。過ぎたら、とじてから、もう一度「LINE とつなぐ」を押してください。`;
+}
+async function askLineCode() {
+  $('lineErr').textContent = '';
+  ['btnLine', 'btnLineAgain'].forEach(id => { $(id).disabled = true; });
+  try {
+    lineCode = await call('wLineCode', LINK, getDev());
+    renderLine();
+  } catch (e) {
+    if (e.auth) { setDev(''); toast(e.msg, 3000); load(); return; }
+    toast(e.msg || 'うまくいきませんでした', 4000);
+  } finally {
+    ['btnLine', 'btnLineAgain'].forEach(id => { $(id).disabled = false; });
+  }
+}
+$('btnLine').addEventListener('click', askLineCode);
+$('btnLineAgain').addEventListener('click', askLineCode);
+$('btnLineClose').addEventListener('click', () => { lineCode = null; renderLine(); });
+
+function render() { renderEntry(); renderCalendar(); renderLine(); }
 
 function toast(msg, ms) {
   const t = $('toast');
@@ -489,8 +569,12 @@ function showPin(mode, r) {
 function applyState(r) {
   me = { name: r.name };
   data = r.days || {};
-  store = { cal: r.cal || {}, hol: r.hol || {}, closed: r.closed || {} };
+  store = { cal: r.cal || {}, hol: r.hol || {}, closed: r.closed || {}, start: r.start || '' };
   $('who').textContent = `${me.name} さん`;
+  const was = lineInfo.linked;
+  lineInfo = r.line || { ready: false, linked: false };
+  // LINE で合言葉を送って戻ってきたら、つながったことを知らせる
+  if (lineCode && lineInfo.linked && !was) { lineCode = null; toast('LINE とつなぎました'); }
 }
 function showApp() {
   $('gate').hidden = true;
