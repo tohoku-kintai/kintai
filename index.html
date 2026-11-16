@@ -71,12 +71,14 @@
   }
   .link:disabled { opacity: .45; cursor: default; }
   .form { margin-top: 12px; display: grid; gap: 12px; }
-  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-  label { display: grid; gap: 4px; font-size: 13px; color: var(--sub); }
+  .row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
+  label { display: grid; gap: 4px; font-size: 13px; color: var(--sub); min-width: 0; }
   input, select {
+    box-sizing: border-box; min-width: 0; max-width: 100%;   /* 余白と枠を幅に含める(iPhone で右にはみ出さないように) */
     width: 100%; font-size: 18px; padding: 10px; border-radius: 10px;
     border: 1px solid var(--line); background: var(--card); color: var(--text); font-family: inherit;
   }
+  input[type="time"] { -webkit-appearance: none; appearance: none; display: block; min-height: 48px; text-align: left; }
   .hint { margin: -6px 0 0; font-size: 12px; color: var(--sub); }
   .err { color: var(--err); font-size: 14px; min-height: 1em; }
 
@@ -103,6 +105,7 @@
   .cell .d { font-size: 14px; font-weight: 700; color: var(--text); }
   .cell.sun .d { color: var(--sun); }
   .cell.sat .d { color: var(--sat); }
+  .cell.hol .d { color: var(--sun); }
   .cell.done { background: var(--done); color: var(--done-text); }
   .cell.miss { background: var(--miss); color: var(--miss-text); }
   .cell.rest { background: var(--rest); color: var(--rest-text); }
@@ -244,7 +247,7 @@ function setDev(v) {
 }
 
 let me = null;                        // { name }
-let store = { cal: {}, closed: {} };  // 会社の出勤日の指定・締めた月
+let store = { cal: {}, hol: {}, closed: {} };  // 会社の出勤日の指定・祝日・締めた月
 let data = {};                        // 自分の記録 { 'YYYY-MM-DD': { kind, start, end, brk, note, byOffice } }
 let busy = false;
 
@@ -271,11 +274,13 @@ function periodOf(d) {
 // 締めた月か(締めたら本人は直せない)
 const periodKey = d => { const e = periodOf(d).end; return `${e.getFullYear()}-${pad(e.getMonth() + 1)}`; };
 const isClosed = d => !!store.closed[periodKey(d)];
-// 出勤日か:事務の指定があればそれ。なければ平日は出勤・土日は休み
+// 祝日の名前(なければ '')
+const holName = d => (store.hol && store.hol[ymd(d)]) || '';
+// 出勤日か:事務の指定があればそれ。なければ平日は出勤・土日と祝日は休み
 function isWorkDay(d) {
   const c = store.cal[ymd(d)];
   if (c) return c === 'work';
-  return d.getDay() !== 0 && d.getDay() !== 6;
+  return d.getDay() !== 0 && d.getDay() !== 6 && !holName(d);
 }
 
 function workMin(r) {
@@ -341,12 +346,12 @@ function renderEntry() {
     status.classList.add('done');
     status.textContent = `入力ずみ:${short(r.start)}〜${short(r.end)}(休憩 ${short(r.brk)})`;
   } else if (st === 'future') {
-    status.textContent = isWorkDay(selected) ? '先の日です。休みの予定なら入れられます' : '先の日です(休みの日)';
+    status.textContent = isWorkDay(selected) ? `先の日です${holName(selected) ? '(' + holName(selected) + '・出勤日)' : ''}。休みの予定なら入れられます` : `先の日です(${holName(selected) ? holName(selected) + '・' : ''}休みの日)`;
   } else if (st === 'miss') {
     status.classList.add('miss');
     status.textContent = isToday ? 'まだ入れていません' : '入れ忘れていませんか?';
   } else {
-    status.textContent = `${DOW[selected.getDay()]}曜日・休みの日です。出勤した日なら入れてください`;
+    status.textContent = `${holName(selected) || DOW[selected.getDay()] + '曜日'}・休みの日です。出勤した日なら入れてください`;
   }
 
   // 締めた月は見るだけ
@@ -410,6 +415,7 @@ function renderCalendar() {
     const r = data[ymd(d)];
     if (d.getDay() === 0) cell.classList.add('sun');
     if (d.getDay() === 6) cell.classList.add('sat');
+    if (holName(d)) cell.classList.add('hol');
     if (st === 'done') cell.classList.add('done');
     if (st === 'rest') cell.classList.add('rest');
     if (st === 'miss' && ymd(d) !== ymd(today)) cell.classList.add('miss');
@@ -426,10 +432,10 @@ function renderCalendar() {
     } else if (st === 'miss' && ymd(d) !== ymd(today)) {
       body = '<span>まだ</span>'; miss++;
     } else if (st === 'off' || (st === 'future' && !isWorkDay(d))) {
-      body = '<span>休み</span>';
+      body = holName(d) ? '<span>祝日</span>' : '<span>休み</span>';
     }
     cell.innerHTML = `<span class="d">${d.getDate()}</span>${body}`;
-    cell.setAttribute('aria-label', `${md(d)} ${st === 'done' ? short(r.start) + '〜' + short(r.end) : st === 'rest' ? '休み' : ''}`);
+    cell.setAttribute('aria-label', `${md(d)} ${holName(d)} ${st === 'done' ? short(r.start) + '〜' + short(r.end) : st === 'rest' ? '休み' : ''}`);
     const day = new Date(d);
     cell.addEventListener('click', () => { selected = day; formOpen = false; restOpen = false; render(); window.scrollTo({ top: 0, behavior: 'smooth' }); });
     grid.appendChild(cell);
@@ -483,7 +489,7 @@ function showPin(mode, r) {
 function applyState(r) {
   me = { name: r.name };
   data = r.days || {};
-  store = { cal: r.cal || {}, closed: r.closed || {} };
+  store = { cal: r.cal || {}, hol: r.hol || {}, closed: r.closed || {} };
   $('who').textContent = `${me.name} さん`;
 }
 function showApp() {
