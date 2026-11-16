@@ -1,0 +1,614 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>出退勤</title>
+<style>
+  :root {
+    --bg: #f4f5f7;
+    --card: #ffffff;
+    --text: #1d2330;
+    --sub: #6b7280;
+    --line: #e3e6ea;
+    --primary: #1f5fa8;
+    --primary-text: #ffffff;
+    --primary-soft: #e8f0fa;
+    --sun: #d03a3a;
+    --sat: #2f6fd0;
+    --done: #e9f6ee;
+    --done-text: #1e7a45;
+    --miss: #fff1e0;
+    --miss-text: #b8620a;
+    --off: #f0f1f3;
+    --rest: #efeaf8;
+    --rest-text: #6a4fa3;
+    --err: #c62828;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #15181d; --card: #1f232a; --text: #e8eaee; --sub: #9aa1ad; --line: #333842;
+      --primary: #5b9be6; --primary-text: #0d1420; --primary-soft: #23324a;
+      --sun: #ff7b7b; --sat: #7fb0ff;
+      --done: #1d3527; --done-text: #7fd6a2; --miss: #3a2c1a; --miss-text: #ffb766;
+      --off: #262a31; --rest: #2c2540; --rest-text: #c3b0f0; --err: #ff7b7b;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Yu Gothic UI", "Meiryo", sans-serif;
+    font-size: 16px; line-height: 1.5;
+  }
+  .top {
+    position: sticky; top: 0; z-index: 5;
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 12px 16px; background: var(--card); border-bottom: 1px solid var(--line);
+  }
+  .app { font-weight: 700; font-size: 18px; }
+  .who { font-size: 13px; color: var(--sub); }
+  .badge { font-size: 12px; padding: 2px 8px; border-radius: 99px; background: var(--miss); color: var(--miss-text); }
+  main { max-width: 480px; margin: 0 auto; padding: 16px; display: grid; gap: 16px; }
+  #app { display: grid; gap: 16px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px; }
+
+  /* 入力 */
+  .entry-date { font-size: 20px; font-weight: 700; }
+  .status { margin: 4px 0 12px; font-size: 14px; color: var(--sub); }
+  .status.done { color: var(--done-text); }
+  .status.miss { color: var(--miss-text); }
+  .status.rest { color: var(--rest-text); }
+  .big {
+    display: block; width: 100%; border: 0; border-radius: 12px; padding: 14px;
+    background: var(--primary); color: var(--primary-text); font-size: 18px; font-weight: 700; cursor: pointer;
+    font-family: inherit;
+  }
+  .big small { display: block; font-size: 13px; font-weight: 400; opacity: .9; }
+  .big:disabled { opacity: .45; cursor: default; }
+  .link {
+    display: block; margin: 10px auto 0; border: 0; background: none; color: var(--primary);
+    font-size: 15px; text-decoration: underline; cursor: pointer; padding: 6px; font-family: inherit;
+  }
+  .link:disabled { opacity: .45; cursor: default; }
+  .form { margin-top: 12px; display: grid; gap: 12px; }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  label { display: grid; gap: 4px; font-size: 13px; color: var(--sub); }
+  input, select {
+    width: 100%; font-size: 18px; padding: 10px; border-radius: 10px;
+    border: 1px solid var(--line); background: var(--card); color: var(--text); font-family: inherit;
+  }
+  .hint { margin: -6px 0 0; font-size: 12px; color: var(--sub); }
+  .err { color: var(--err); font-size: 14px; min-height: 1em; }
+
+  /* 暗証番号 */
+  .pin { font-size: 28px; letter-spacing: .5em; text-align: center; padding: 10px 0 10px .5em; }
+  .gate p { margin: 4px 0 0; color: var(--sub); font-size: 14px; }
+  #pinForm { margin-top: 0; }
+
+  /* カレンダー */
+  .period { display: flex; align-items: center; justify-content: space-between; text-align: center; margin-bottom: 10px; }
+  .period b { font-size: 17px; }
+  .period .range { font-size: 13px; color: var(--sub); }
+  .nav { width: 44px; height: 44px; border-radius: 10px; border: 1px solid var(--line); background: var(--card); color: var(--text); font-size: 22px; cursor: pointer; }
+  .nav:disabled { opacity: .3; cursor: default; }
+  .dow, .grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+  .dow div { text-align: center; font-size: 12px; color: var(--sub); padding-bottom: 2px; }
+  .dow div:first-child { color: var(--sun); }
+  .dow div:last-child { color: var(--sat); }
+  .cell {
+    min-height: 58px; border-radius: 8px; padding: 3px 2px; border: 2px solid transparent;
+    font-size: 11px; line-height: 1.25; text-align: center; background: var(--off); color: var(--sub);
+    cursor: pointer; font-family: inherit; display: flex; flex-direction: column; align-items: center; gap: 1px;
+  }
+  .cell .d { font-size: 14px; font-weight: 700; color: var(--text); }
+  .cell.sun .d { color: var(--sun); }
+  .cell.sat .d { color: var(--sat); }
+  .cell.done { background: var(--done); color: var(--done-text); }
+  .cell.miss { background: var(--miss); color: var(--miss-text); }
+  .cell.rest { background: var(--rest); color: var(--rest-text); }
+  .cell.future { opacity: .6; }
+  .cell.out { visibility: hidden; }
+  .cell.today { border-color: var(--sub); }
+  .cell.sel { border-color: var(--primary); }
+  .legend { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 10px; font-size: 12px; color: var(--sub); }
+  .legend span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 4px; vertical-align: -1px; background: var(--c); }
+  .sum { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 12px; text-align: center; }
+  .sum div { background: var(--off); border-radius: 10px; padding: 8px 4px; }
+  .sum b { display: block; font-size: 18px; }
+  .sum small { font-size: 12px; color: var(--sub); }
+
+  .toast {
+    position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%) translateY(20px);
+    background: var(--text); color: var(--card); padding: 10px 16px; border-radius: 99px;
+    font-size: 15px; opacity: 0; transition: .25s; pointer-events: none; max-width: calc(100% - 32px);
+  }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<header class="top">
+  <div>
+    <div class="app">出退勤</div>
+    <div class="who" id="who"></div>
+  </div>
+  <span class="badge">試し中</span>
+</header>
+
+<main>
+  <!-- 読み込み中・暗証番号 -->
+  <section class="card gate" id="gate">
+    <div id="gateMsg">読み込んでいます…</div>
+    <button class="big" id="gateRetry" hidden style="margin-top:12px">もう一度読み込む</button>
+    <form class="form" id="pinForm" hidden autocomplete="off">
+      <div class="entry-date" id="pinTitle"></div>
+      <p id="pinHint"></p>
+      <label>暗証番号(数字4桁)<input class="pin" id="pin1" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off"></label>
+      <label id="pin2Lbl">確かめのため、もう一度<input class="pin" id="pin2" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off"></label>
+      <div class="err" id="pinErr" role="alert"></div>
+      <button class="big" id="pinBtn" type="submit"></button>
+    </form>
+  </section>
+
+  <div id="app" hidden>
+    <!-- 入力 -->
+    <section class="card" aria-labelledby="entryDate" id="entryCard">
+      <div class="entry-date" id="entryDate"></div>
+      <div class="status" id="entryStatus"></div>
+
+      <button class="big" id="btnUsual"></button>
+      <button class="link" id="btnToggle">ちがう時間で入れる</button>
+
+      <div class="form" id="form" hidden>
+        <div class="row">
+          <label>出社<input type="time" id="fStart"></label>
+          <label>退勤<input type="time" id="fEnd"></label>
+        </div>
+        <div class="row">
+          <label>休憩<select id="fBreak"></select></label>
+        </div>
+        <label>メモ(なくてもよい)<input type="text" id="fNote" placeholder="早退・半休など" maxlength="200"></label>
+        <div class="err" id="err" role="alert"></div>
+        <button class="big" id="btnSave">この時間で入れる</button>
+      </div>
+
+      <button class="link" id="btnRest">休み</button>
+      <div class="form" id="restForm" hidden>
+        <label>理由(なくてもよい)<input type="text" id="fRestNote" placeholder="体調不良・通院など" maxlength="200"></label>
+        <button class="big" id="btnRestSave">休みで入れる</button>
+      </div>
+      <button class="link" id="btnCancelRest" hidden>休みを取り消す</button>
+    </section>
+
+    <!-- カレンダー -->
+    <section class="card" aria-label="この月の様子">
+      <div class="period">
+        <button class="nav" id="prev" aria-label="前の月">‹</button>
+        <div><b id="pLabel"></b><div class="range" id="pRange"></div></div>
+        <button class="nav" id="next" aria-label="次の月">›</button>
+      </div>
+      <div class="dow"><div>日</div><div>月</div><div>火</div><div>水</div><div>木</div><div>金</div><div>土</div></div>
+      <div class="grid" id="grid"></div>
+      <div class="legend">
+        <span style="--c: var(--done)">入れた日</span>
+        <span style="--c: var(--miss)">まだの日</span>
+        <span style="--c: var(--rest)">休んだ日</span>
+        <span style="--c: var(--off)">休み・未定</span>
+      </div>
+      <div class="sum" id="sum"></div>
+    </section>
+  </div>
+</main>
+
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+/* ===== 設定(あとで変えるところ) ===== */
+const CONFIG = {
+  usual: { start: '08:30', end: '17:30', brk: '01:00' },
+  aheadMonths: 3,   // 休みの予定を入れられる先(コード.gs の AHEAD_MONTHS と同じにする)
+};
+
+/* ===== Google とのやりとり =====
+   記録は Google スプレッドシートにある。この画面には、自分の分だけが届く
+   (休み分・有給か欠勤か・直した記録は届かない)。 */
+// この画面は2か所に置ける。
+// ① Google(Apps Script)の中:google.script.run で呼ぶ
+// ② 外(GitHub など):リンクの ?s= から Apps Script の公開 URL を作り、そこへ送る。Google のログインは使わない
+const IN_GOOGLE = !!(window.google && google.script && google.script.run);
+let API = '';
+const NET_MSG = '通信できませんでした。電波のよい所で、もう一度ためしてください';
+function call(fn, ...args) {
+  const done = (r, resolve, reject) => (r && r.ok === false) ? reject(r) : resolve(r && r.ok ? r.data : r);
+  if (!IN_GOOGLE) {
+    return fetch(API, { method: 'POST', body: JSON.stringify({ fn, args }), cache: 'no-store', credentials: 'omit' })
+      .then(res => { if (!res.ok) throw new Error(res.status); return res.json(); })
+      .catch(() => { throw { msg: NET_MSG, net: true }; })
+      .then(r => new Promise((resolve, reject) => done(r, resolve, reject)));
+  }
+  return new Promise((resolve, reject) => {
+    google.script.run
+      .withSuccessHandler(r => done(r, resolve, reject))
+      .withFailureHandler(() => reject({ msg: NET_MSG, net: true }))[fn](...args);
+  });
+}
+
+// このスマホが覚えておく合言葉(暗証番号そのものではない)
+let LINK = '';        // 専用リンクの鍵(?k=)
+let memDev = '';
+const devKey = () => 'kintai-dev-' + LINK;
+function getDev() { try { return localStorage.getItem(devKey()) || memDev; } catch (e) { return memDev; } }
+function setDev(v) {
+  memDev = v;
+  try { if (v) localStorage.setItem(devKey(), v); else localStorage.removeItem(devKey()); } catch (e) { /* 覚えられない環境でも、この間は使える */ }
+}
+
+let me = null;                        // { name }
+let store = { cal: {}, closed: {} };  // 会社の出勤日の指定・締めた月
+let data = {};                        // 自分の記録 { 'YYYY-MM-DD': { kind, start, end, brk, note, byOffice } }
+let busy = false;
+
+/* ===== 日付・時間の道具 ===== */
+const DOW = '日月火水木金土';
+const pad = n => String(n).padStart(2, '0');
+const ymd = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const md = d => `${d.getMonth() + 1}/${d.getDate()}(${DOW[d.getDay()]})`;
+const toMin = s => { const [h, m] = s.split(':').map(Number); return h * 60 + m; };
+const fmt = m => `${Math.floor(m / 60)}:${pad(m % 60)}`;
+const short = s => fmt(toMin(s));
+const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+let today = new Date(); today.setHours(0, 0, 0, 0);
+
+// 締め:16日〜翌月15日。「◯月支給分」は終わりの月
+function periodOf(d) {
+  const m = d.getDate() >= 16 ? d.getMonth() : d.getMonth() - 1;
+  const start = new Date(d.getFullYear(), m, 16);
+  const end = new Date(d.getFullYear(), m + 1, 15);
+  return { start, end };
+}
+// 締めた月か(締めたら本人は直せない)
+const periodKey = d => { const e = periodOf(d).end; return `${e.getFullYear()}-${pad(e.getMonth() + 1)}`; };
+const isClosed = d => !!store.closed[periodKey(d)];
+// 出勤日か:事務の指定があればそれ。なければ平日は出勤・土日は休み
+function isWorkDay(d) {
+  const c = store.cal[ymd(d)];
+  if (c) return c === 'work';
+  return d.getDay() !== 0 && d.getDay() !== 6;
+}
+
+function workMin(r) {
+  let w = toMin(r.end) - toMin(r.start);
+  if (w < 0) w += 1440;
+  return w - toMin(r.brk);
+}
+
+// その日の状態
+function stateOf(d) {
+  const r = data[ymd(d)];
+  if (r) return r.kind === 'rest' ? 'rest' : 'done';
+  if (d > today) return 'future';
+  if (!isWorkDay(d)) return 'off';         // 日曜・指定していない土曜・会社の休み
+  return 'miss';
+}
+
+/* ===== 画面の状態 ===== */
+let selected = new Date(today);
+let viewPeriod = periodOf(today);
+let formOpen = false;
+let restOpen = false;
+
+const $ = id => document.getElementById(id);
+
+function fillTimeOptions(sel) {
+  for (let m = 0; m <= 480; m += 15) {
+    const o = document.createElement('option');
+    o.value = `${pad(Math.floor(m / 60))}:${pad(m % 60)}`;
+    o.textContent = fmt(m);
+    sel.appendChild(o);
+  }
+}
+fillTimeOptions($('fBreak'));
+
+function setForm(r) {
+  $('fStart').value = r.start;
+  $('fEnd').value = r.end;
+  $('fBreak').value = r.brk;
+  $('fNote').value = r.note || '';
+  $('err').textContent = '';
+}
+
+function renderEntry() {
+  const key = ymd(selected);
+  const r = data[key];
+  const st = stateOf(selected);
+  const isToday = key === ymd(today);
+  $('entryDate').textContent = `${md(selected)}${isToday ? ' きょう' : ''}`;
+
+  const isWork = !!r && r.kind !== 'rest';
+  const isRest = !!r && r.kind === 'rest';
+  const future = selected > today;
+  const byOffice = !!r && !!r.byOffice;   // 事務が入れた記録
+  const locked = isClosed(selected);
+
+  const status = $('entryStatus');
+  status.className = 'status';
+  if (isRest) {
+    status.classList.add('rest');
+    status.textContent = `${byOffice ? '事務が' : ''}${future ? '休みの予定で入れてあります' : '休みと入れてあります'}${r.note ? '(' + r.note + ')' : ''}`;
+  } else if (isWork) {
+    status.classList.add('done');
+    status.textContent = `入力ずみ:${short(r.start)}〜${short(r.end)}(休憩 ${short(r.brk)})`;
+  } else if (st === 'future') {
+    status.textContent = isWorkDay(selected) ? '先の日です。休みの予定なら入れられます' : '先の日です(休みの日)';
+  } else if (st === 'miss') {
+    status.classList.add('miss');
+    status.textContent = isToday ? 'まだ入れていません' : '入れ忘れていませんか?';
+  } else {
+    status.textContent = `${DOW[selected.getDay()]}曜日・休みの日です。出勤した日なら入れてください`;
+  }
+
+  // 締めた月は見るだけ
+  if (locked) {
+    status.textContent += '(この月は締めたので直せません。直すときは事務へ)';
+    ['btnUsual', 'btnToggle', 'btnRest', 'btnCancelRest', 'form', 'restForm'].forEach(id => { $(id).hidden = true; });
+    return;
+  }
+  // 3か月より先は見るだけ
+  const cur = periodOf(today).end;
+  const tooFar = selected > new Date(cur.getFullYear(), cur.getMonth() + CONFIG.aheadMonths, 15);
+
+  const u = CONFIG.usual;
+  const usual = $('btnUsual');
+  usual.innerHTML = `いつもどおりで入れる<small>${short(u.start)}〜${short(u.end)}・休憩 ${short(u.brk)}</small>`;
+  usual.hidden = !!r || future;
+  $('btnToggle').hidden = isWork || future;
+  $('btnToggle').textContent = formOpen ? 'とじる' : (isRest ? '出勤していたので直す' : 'ちがう時間で入れる');
+  // 休みは先の日にも入れられる。出勤の時刻は、その日が来てから
+  $('btnRest').hidden = isRest || tooFar;
+  $('btnRest').textContent = restOpen ? 'とじる' : (isWork ? '休みに変える' : '休み');
+  $('restForm').hidden = !restOpen;
+  // 自分で入れた先の休みだけ取り消せる(事務が入れた休みは事務へ)
+  $('btnCancelRest').hidden = !(isRest && future && !byOffice);
+
+  const showForm = (isWork || formOpen) && !future;
+  $('form').hidden = !showForm;
+  $('btnSave').textContent = isWork ? 'この内容で直す' : 'この時間で入れる';
+  // 日付が変わったときだけ入力欄を入れ直す(入れかけの内容を消さないため)
+  if (showForm && $('form').dataset.for !== key) {
+    setForm(isWork ? r : CONFIG.usual);
+    $('form').dataset.for = key;
+  }
+}
+
+function renderCalendar() {
+  const { start, end } = viewPeriod;
+  $('pLabel').textContent = `${end.getMonth() + 1}月支給分`;
+  $('pRange').textContent = `${start.getMonth() + 1}/16 〜 ${end.getMonth() + 1}/15`;
+  // 休みの予定を入れられるよう、3か月先まで見られる
+  const cur = periodOf(today).end;
+  $('next').disabled = viewPeriod.end >= new Date(cur.getFullYear(), cur.getMonth() + CONFIG.aheadMonths, 15);
+
+  const grid = $('grid');
+  grid.innerHTML = '';
+  const first = addDays(start, -start.getDay());
+  const last = addDays(end, 6 - end.getDay());
+  let done = 0, total = 0, miss = 0;
+
+  for (let d = first; d <= last; d = addDays(d, 1)) {
+    const cell = document.createElement('button');
+    cell.type = 'button';
+    cell.className = 'cell';
+    if (d < start || d > end) {
+      cell.classList.add('out');
+      cell.tabIndex = -1;
+      grid.appendChild(cell);
+      continue;
+    }
+    const st = stateOf(d);
+    const r = data[ymd(d)];
+    if (d.getDay() === 0) cell.classList.add('sun');
+    if (d.getDay() === 6) cell.classList.add('sat');
+    if (st === 'done') cell.classList.add('done');
+    if (st === 'rest') cell.classList.add('rest');
+    if (st === 'miss' && ymd(d) !== ymd(today)) cell.classList.add('miss');
+    if (st === 'future') cell.classList.add('future');
+    if (ymd(d) === ymd(today)) cell.classList.add('today');
+    if (ymd(d) === ymd(selected)) cell.classList.add('sel');
+
+    let body = '';
+    if (st === 'done') {
+      body = `<span>${short(r.start)}</span><span>${short(r.end)}</span>`;
+      done++; total += workMin(r);
+    } else if (st === 'rest') {
+      body = '<span>休み</span>';
+    } else if (st === 'miss' && ymd(d) !== ymd(today)) {
+      body = '<span>まだ</span>'; miss++;
+    } else if (st === 'off' || (st === 'future' && !isWorkDay(d))) {
+      body = '<span>休み</span>';
+    }
+    cell.innerHTML = `<span class="d">${d.getDate()}</span>${body}`;
+    cell.setAttribute('aria-label', `${md(d)} ${st === 'done' ? short(r.start) + '〜' + short(r.end) : st === 'rest' ? '休み' : ''}`);
+    const day = new Date(d);
+    cell.addEventListener('click', () => { selected = day; formOpen = false; restOpen = false; render(); window.scrollTo({ top: 0, behavior: 'smooth' }); });
+    grid.appendChild(cell);
+  }
+
+  $('sum').innerHTML =
+    `<div><b>${done}日</b><small>出勤した日</small></div>` +
+    `<div><b>${fmt(total)}</b><small>働いた時間</small></div>` +
+    `<div><b>${miss}日</b><small>まだの日</small></div>`;
+}
+
+function render() { renderEntry(); renderCalendar(); }
+
+function toast(msg, ms) {
+  const t = $('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => t.classList.remove('show'), ms || 2200);
+}
+
+/* ===== 読み込み・暗証番号 ===== */
+function showGate(msg, retry) {
+  $('app').hidden = true;
+  $('gate').hidden = false;
+  $('gateMsg').hidden = false;
+  $('gateMsg').textContent = msg;
+  $('gateRetry').hidden = !retry;
+  $('pinForm').hidden = true;
+}
+let pinMode = '';
+function showPin(mode, r) {
+  pinMode = mode;
+  $('who').textContent = `${r.name} さん`;
+  $('app').hidden = true;
+  $('gate').hidden = false;
+  $('gateMsg').hidden = true;
+  $('gateRetry').hidden = true;
+  $('pinForm').hidden = false;
+  $('pin1').value = ''; $('pin2').value = '';
+  $('pin2Lbl').hidden = mode !== 'new';
+  $('pinTitle').textContent = mode === 'new' ? '暗証番号を決めてください' : '暗証番号を入れてください';
+  $('pinHint').textContent = mode === 'new'
+    ? 'はじめて開いたときだけ決めます。このスマホが覚えるので、次からは入れなくてよくなります。忘れたときは事務に作り直してもらえます。'
+    : 'このスマホではまだ入れていないか、覚えていたことが消えました。決めた4桁を入れてください。';
+  $('pinErr').textContent = r.locked ? `続けてまちがえたので、${r.locked} まで入れられません` : '';
+  $('pinBtn').textContent = mode === 'new' ? 'この番号に決める' : '開く';
+  $('pinBtn').disabled = false;
+  setTimeout(() => $('pin1').focus(), 50);
+}
+function applyState(r) {
+  me = { name: r.name };
+  data = r.days || {};
+  store = { cal: r.cal || {}, closed: r.closed || {} };
+  $('who').textContent = `${me.name} さん`;
+}
+function showApp() {
+  $('gate').hidden = true;
+  $('app').hidden = false;
+  render();
+}
+async function load(quiet) {
+  if (!quiet) showGate('読み込んでいます…');
+  today = new Date(); today.setHours(0, 0, 0, 0);
+  try {
+    const r = await call('wGetState', LINK, getDev());
+    if (r.need === 'nolink') return showGate('このリンクでは開けません。事務に聞いてください。');
+    if (r.need === 'newpin') { setDev(''); return showPin('new', r); }
+    if (r.need === 'pin') { setDev(''); return showPin('enter', r); }
+    applyState(r);
+    showApp();
+  } catch (e) {
+    if (!quiet) showGate(e.msg || '読み込めませんでした', true);
+  }
+}
+$('gateRetry').addEventListener('click', () => load());
+
+$('pinForm').addEventListener('submit', async ev => {
+  ev.preventDefault();
+  const p1 = $('pin1').value.trim(), p2 = $('pin2').value.trim();
+  const err = $('pinErr');
+  if (!/^\d{4}$/.test(p1)) { err.textContent = '数字4桁で入れてください'; return; }
+  if (pinMode === 'new' && p1 !== p2) { err.textContent = '2回の番号がちがいます。もう一度入れてください'; $('pin2').value = ''; return; }
+  err.textContent = '';
+  $('pinBtn').disabled = true;
+  try {
+    const r = await call(pinMode === 'new' ? 'wSetPin' : 'wLogin', LINK, p1);
+    setDev(r.device);
+    $('pin1').value = ''; $('pin2').value = '';
+    toast(pinMode === 'new' ? '暗証番号を決めました' : '開きました');
+    await load(false);
+  } catch (e) {
+    err.textContent = e.msg || 'うまくいきませんでした';
+    $('pin1').value = ''; $('pin2').value = '';
+    $('pinBtn').disabled = false;
+    // 決めようとしたら、もう決めてあった(ほかのスマホで決めた)とき
+    if (pinMode === 'new' && !e.net && /もう決めて/.test(e.msg || '')) setTimeout(() => load(), 1500);
+  }
+});
+
+/* ===== 入れる・直す ===== */
+function setBusy(v) {
+  busy = v;
+  $('entryCard').querySelectorAll('button').forEach(b => { b.disabled = v; });
+}
+async function send(fn, args, okMsg) {
+  if (busy) return;
+  setBusy(true);
+  toast('保存しています…', 20000);
+  try {
+    const r = await call(fn, LINK, getDev(), ...args);
+    applyState(r);
+    formOpen = false;
+    restOpen = false;
+    $('form').dataset.for = '';
+    setBusy(false);
+    render();
+    toast(okMsg);
+  } catch (e) {
+    setBusy(false);
+    if (e.auth) { setDev(''); toast(e.msg, 3000); load(); return; }
+    toast(e.msg || '保存できませんでした', 4000);
+    if (!e.net) load(true);   // 締められた・事務が変えた、などのときは今の様子に入れ直す
+  }
+}
+function saveRecord(rec) {
+  const key = ymd(selected);
+  const prev = data[key];
+  const msg = rec.kind === 'rest' ? `${md(selected)} を休みで入れました` : `${md(selected)} を${prev && prev.kind !== 'rest' ? '直しました' : '入れました'}`;
+  send('wPut', [key, rec], msg);
+}
+
+$('btnUsual').addEventListener('click', () => saveRecord({ ...CONFIG.usual, kind: 'work', note: '' }));
+$('btnToggle').addEventListener('click', () => { formOpen = !formOpen; restOpen = false; $('form').dataset.for = ''; render(); });
+$('btnRest').addEventListener('click', () => { restOpen = !restOpen; formOpen = false; $('fRestNote').value = ''; render(); });
+$('btnRestSave').addEventListener('click', () => {
+  // 有給か欠勤かと、休み分の時間は事務が決める(Google 側で、前に入っていた値を残す)
+  saveRecord({ kind: 'rest', note: $('fRestNote').value.trim() });
+});
+$('btnCancelRest').addEventListener('click', () => {
+  // 先の日の休みの予定だけ、取り消せる(取り消したことは事務の「直した記録」に残る)
+  send('wCancelRest', [ymd(selected)], `${md(selected)} の休みを取り消しました`);
+});
+$('btnSave').addEventListener('click', () => {
+  const rec = {
+    kind: 'work',
+    start: $('fStart').value, end: $('fEnd').value,
+    brk: $('fBreak').value, note: $('fNote').value.trim(),
+  };
+  if (!rec.start || !rec.end) { $('err').textContent = '出社と退勤の時刻を入れてください'; return; }
+  if (toMin(rec.end) <= toMin(rec.start)) { $('err').textContent = '退勤が出社より前になっています'; return; }
+  if (workMin(rec) <= 0) { $('err').textContent = '休憩が長すぎます'; return; }
+  saveRecord(rec);
+});
+$('prev').addEventListener('click', () => { viewPeriod = periodOf(addDays(viewPeriod.start, -1)); renderCalendar(); });
+$('next').addEventListener('click', () => { viewPeriod = periodOf(addDays(viewPeriod.end, 1)); renderCalendar(); });
+
+// スマホで画面に戻ってきたとき、事務が変えた分(休み・出勤日・締め)を入れ直す
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && !$('app').hidden && !busy) load(true);
+});
+
+// はじめ:専用リンクの ?k= を読む
+function start(k) {
+  LINK = k || '';
+  if (!LINK || (!IN_GOOGLE && !API)) { showGate('このリンクでは開けません。事務に聞いてください。'); return; }
+  load();
+}
+if (IN_GOOGLE) {
+  google.script.url.getLocation(loc => start(loc && loc.parameter && loc.parameter.k));
+} else {
+  const q = new URLSearchParams(location.search);
+  const s = q.get('s') || '';
+  // 送り先は Google の Apps Script だけにする(リンクを書き換えられても、ほかの所へは送らない)
+  if (/^[A-Za-z0-9_-]{20,120}$/.test(s)) API = `https://script.google.com/macros/s/${s}/exec`;
+  // 手元の試験用(このパソコンの中で開いたときだけ)
+  if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname) && q.get('api')) API = q.get('api');
+  start(q.get('k'));
+}
+</script>
+</body>
+</html>
