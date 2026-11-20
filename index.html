@@ -384,8 +384,10 @@ function paidOf(p) {
   const keys = Object.keys(store.monthly || {}).filter(k => k <= upto && store.monthly[k].paid !== '').sort();
   if (!keys.length) return null;
   const k = keys[keys.length - 1];
-  return { days: Number(store.monthly[k].paid), month: Number(k.slice(5)) };
+  return { days: Number(store.monthly[k].paid), month: Number(k.slice(5)), at: store.monthly[k].paidAt || '' };
 }
+// 「11月20日時点」のように(入れた日がなければ「12月支給分」)
+const paidWhen = pd => pd.at ? `${Number(pd.at.slice(5, 7))}月${Number(pd.at.slice(8, 10))}日時点` : `${pd.month}月支給分`;
 
 // その日の状態
 function stateOf(d) {
@@ -482,7 +484,7 @@ function renderEntry() {
   if (restOpen) {
     const o = overOf(periodOf(selected)), pd = paidOf(periodOf(selected));
     $('wishInfo').textContent = `この月の差し引き残業(目安):${fmt(o.net)}${o.next ? `・来月へ繰り越す分 ${fmt(o.next)}` : ''}` +
-      `/有給の残り:${pd ? `${pd.days}日` : 'まだ入っていません'}`;
+      `/残有給日数:${pd ? `${pd.days}日(${paidWhen(pd)})` : 'まだ入っていません'}`;
   }
   // 自分で入れた先の休みだけ取り消せる(事務が入れた休みは事務へ)
   $('btnCancelRest').hidden = !(isRest && future && !byOffice);
@@ -572,8 +574,8 @@ function renderOver() {
     `<tr class="net"><td>差し引き残業</td><td>${fmt(o.net)}</td></tr>`;
   if (o.next) h += `<tr class="next"><td>来月へ繰り越す分</td><td>${fmt(o.next)}</td></tr>`;
   h += '</table>';
-  h += `<div class="paid">有給の残り:<b>${pd ? `${pd.days}日` : 'まだ入っていません'}</b>${pd ? `(${pd.month}月支給分の明細で合わせた数)` : ''}</div>`;
-  h += '<p>入れた日の分だけで計算した目安です。事務が確かめた数字とちがうことがあります。偶数の土曜・日曜・祝日に出た分は、まるごと残業に入ります(振替で出た日は、ふつうの出勤日として数えます)。</p>';
+  h += `<div class="paid">残有給日数:<b>${pd ? `${pd.days}日` : 'まだ入っていません'}</b>${pd ? `(${paidWhen(pd)})` : ''}</div>`;
+  h += '<p>差し引き残業時間は入力済みの時間で計算した目安です。<br>実際の時間は給与明細で確認してください。</p>';
   $('ot').innerHTML = h;
 }
 
