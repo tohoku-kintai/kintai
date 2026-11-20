@@ -120,6 +120,24 @@
   .sum b { display: block; font-size: 18px; }
   .sum small { font-size: 12px; color: var(--sub); }
 
+  /* 残業の目安 */
+  .ot { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 12px; }
+  .ot-title { font-weight: 700; font-size: 15px; }
+  .ot table { width: 100%; border-collapse: collapse; margin-top: 6px; font-size: 15px; }
+  .ot td { padding: 4px 2px; }
+  .ot td:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+  .ot tr.net td { border-top: 1px solid var(--line); font-weight: 700; font-size: 17px; padding-top: 6px; }
+  .ot tr.next td { color: var(--miss-text); }
+  .ot .paid { margin-top: 8px; font-size: 15px; }
+  .ot p { margin: 6px 0 0; font-size: 12px; color: var(--sub); }
+
+  /* 休みの希望 */
+  .wish { display: grid; gap: 6px; }
+  .wish-title { font-size: 13px; color: var(--sub); }
+  .wish label { display: flex; align-items: center; gap: 10px; font-size: 16px; color: var(--text); padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; cursor: pointer; }
+  .wish input { width: 20px; height: 20px; padding: 0; margin: 0; flex: none; }
+  .wish p { margin: 0; font-size: 13px; color: var(--sub); }
+
   /* LINE のお知らせ */
   .card-title { font-size: 17px; font-weight: 700; }
   a.big { box-sizing: border-box; text-align: center; text-decoration: none; }
@@ -187,6 +205,14 @@
       <button class="link" id="btnRest">休み</button>
       <div class="form" id="restForm" hidden>
         <label>理由(なくてもよい)<input type="text" id="fRestNote" placeholder="体調不良・通院など" maxlength="200"></label>
+        <div class="wish" role="radiogroup" aria-labelledby="wishTitle">
+          <div class="wish-title" id="wishTitle">この休みをどうしたいか(最後は事務が決めます)</div>
+          <label><input type="radio" name="wish" value="残業と相殺したい">残業と相殺したい</label>
+          <label><input type="radio" name="wish" value="有給を使いたい">有給を使いたい</label>
+          <label><input type="radio" name="wish" value="振替(ほかの日に出る)">振替(ほかの日に出る)</label>
+          <label><input type="radio" name="wish" value="事務と相談">事務と相談</label>
+          <p id="wishInfo"></p>
+        </div>
         <button class="big" id="btnRestSave">休みで入れる</button>
       </div>
       <button class="link" id="btnCancelRest" hidden>休みを取り消す</button>
@@ -208,6 +234,7 @@
         <span style="--c: var(--off)">休み・未定</span>
       </div>
       <div class="sum" id="sum"></div>
+      <div class="ot" id="ot"></div>
     </section>
 
     <!-- LINE のお知らせ(会社の側の準備ができているときだけ出す) -->
@@ -249,7 +276,7 @@ const CONFIG = {
 
 /* ===== Google とのやりとり =====
    記録は Google スプレッドシートにある。この画面には、自分の分だけが届く
-   (休み分・有給か欠勤か・直した記録は届かない)。 */
+   (直した記録は届かない。休み分・有給か欠勤か・先月からの繰り越し・有給の残りは、残業の目安のために届く)。 */
 // この画面は2か所に置ける。
 // ① Google(Apps Script)の中:google.script.run で呼ぶ
 // ② 外(GitHub など):リンクの ?s= から Apps Script の公開 URL を作り、そこへ送る。Google のログインは使わない
@@ -282,8 +309,8 @@ function setDev(v) {
 }
 
 let me = null;                        // { name }
-let store = { cal: {}, hol: {}, closed: {} };  // 会社の出勤日の指定・祝日・締めた月
-let data = {};                        // 自分の記録 { 'YYYY-MM-DD': { kind, start, end, brk, note, byOffice } }
+let store = { cal: {}, hol: {}, closed: {}, monthly: {} };  // 会社の出勤日の指定・祝日・締めた月・月ごとの数字
+let data = {};                        // 自分の記録 { 'YYYY-MM-DD': { kind, start, end, brk, off, restType, wish, note, byOffice } }
 let busy = false;
 
 /* ===== 日付・時間の道具 ===== */
@@ -313,11 +340,13 @@ const isClosed = d => !!store.closed[periodKey(d)];
 const beforeStart = d => !!store.start && ymd(d) < store.start;
 // 祝日の名前(なければ '')
 const holName = d => (store.hol && store.hol[ymd(d)]) || '';
-// 出勤日か:事務の指定があればそれ。なければ平日は出勤・土日と祝日は休み
+// 出勤日か:事務の指定があればそれ。なければ平日と奇数の土曜(第1・3・5)は出勤・偶数の土曜と日曜・祝日は休み
 function isWorkDay(d) {
   const c = store.cal[ymd(d)];
   if (c) return c === 'work';
-  return d.getDay() !== 0 && d.getDay() !== 6 && !holName(d);
+  if (d.getDay() === 0 || holName(d)) return false;
+  if (d.getDay() === 6) return Math.ceil(d.getDate() / 7) % 2 === 1;
+  return true;
 }
 
 function workMin(r) {
@@ -326,12 +355,44 @@ function workMin(r) {
   return w - toMin(r.brk);
 }
 
+/* ===== 残業の目安(給与計算の Excel と同じ式) =====
+   1日ごと:出勤日は 8時間を超えた分が残業・足りない分が不足。
+            休みの日(偶数の土曜・日曜・祝日・会社の休み)に出た分は、まるごと残業。
+            ただし事務が「振替出勤」にした日は、ふつうの出勤日として数える(振替で休んだ日は、何も引かない)。
+   差し引き残業 = 残業 − 不足 − 休み分 − 先月からの繰り越し(足りなければ、その分を来月へ繰り越す) */
+const DAY_MIN = 480;   // 1日8時間
+function overOf(p) {
+  let over = 0, lack = 0, off = 0;
+  for (let d = new Date(p.start); d <= p.end; d = addDays(d, 1)) {
+    if (beforeStart(d)) continue;
+    const r = data[ymd(d)];
+    if (!r) continue;
+    if (r.off && r.off !== '00:00') off += toMin(r.off);
+    if (r.kind === 'rest') continue;
+    const w = workMin(r);
+    if (isWorkDay(d) || r.restType === '振替出勤') { over += Math.max(0, w - DAY_MIN); lack += Math.max(0, DAY_MIN - w); }
+    else over += w;
+  }
+  const m = (store.monthly || {})[periodKey(p.end)] || {};
+  const carry = m.carry ? toMin(m.carry) : 0;
+  const net = over - lack - off - carry;
+  return { over, lack, off, carry, net: Math.max(0, net), next: Math.max(0, -net) };
+}
+// 有給の残り:事務が社労士さんの明細と合わせて入れた、いちばん新しい数(その月より後の分は見ない)
+function paidOf(p) {
+  const upto = periodKey(p.end);
+  const keys = Object.keys(store.monthly || {}).filter(k => k <= upto && store.monthly[k].paid !== '').sort();
+  if (!keys.length) return null;
+  const k = keys[keys.length - 1];
+  return { days: Number(store.monthly[k].paid), month: Number(k.slice(5)) };
+}
+
 // その日の状態
 function stateOf(d) {
   const r = data[ymd(d)];
   if (r) return r.kind === 'rest' ? 'rest' : 'done';
   if (d > today) return 'future';
-  if (!isWorkDay(d)) return 'off';         // 日曜・指定していない土曜・会社の休み
+  if (!isWorkDay(d)) return 'off';         // 日曜・偶数の土曜・祝日・会社の休み
   return 'miss';
 }
 
@@ -378,10 +439,15 @@ function renderEntry() {
   status.className = 'status';
   if (isRest) {
     status.classList.add('rest');
-    status.textContent = `${byOffice ? '事務が' : ''}${future ? '休みの予定で入れてあります' : '休みと入れてあります'}${r.note ? '(' + r.note + ')' : ''}`;
+    let t = `${byOffice ? '事務が' : ''}${future ? '休みの予定で入れてあります' : '休みと入れてあります'}${r.note ? '(' + r.note + ')' : ''}`;
+    // 相殺か有給か:事務が決めていればそれ。まだなら本人の希望
+    if (r.restType) t += `。事務の決め:${r.restType}${r.off && r.off !== '00:00' ? `・休み分 ${short(r.off)}(残業から引きます)` : ''}`;
+    else if (r.wish) t += `。希望:${r.wish}(事務の確認まち)`;
+    status.textContent = t;
   } else if (isWork) {
     status.classList.add('done');
-    status.textContent = `入力ずみ:${short(r.start)}〜${short(r.end)}(休憩 ${short(r.brk)})`;
+    status.textContent = `入力ずみ:${short(r.start)}〜${short(r.end)}(休憩 ${short(r.brk)})` +
+      (r.restType === '振替出勤' ? '。振替出勤(ふつうの出勤日として数えます)' : '');
   } else if (st === 'future') {
     status.textContent = isWorkDay(selected) ? `先の日です${holName(selected) ? '(' + holName(selected) + '・出勤日)' : ''}。休みの予定なら入れられます` : `先の日です(${holName(selected) ? holName(selected) + '・' : ''}休みの日)`;
   } else if (st === 'miss') {
@@ -408,9 +474,16 @@ function renderEntry() {
   $('btnToggle').hidden = isWork || future;
   $('btnToggle').textContent = formOpen ? 'とじる' : (isRest ? '出勤していたので直す' : 'ちがう時間で入れる');
   // 休みは先の日にも入れられる。出勤の時刻は、その日が来てから
-  $('btnRest').hidden = isRest || tooFar;
-  $('btnRest').textContent = restOpen ? 'とじる' : (isWork ? '休みに変える' : '休み');
+  // 入れた休みは、事務が決める前なら希望と理由を直せる(事務が入れた・決めた休みは事務へ)
+  $('btnRest').hidden = (isRest && (!!r.restType || byOffice)) || tooFar;
+  $('btnRest').textContent = restOpen ? 'とじる' : (isRest ? '希望・理由を直す' : isWork ? '休みに変える' : '休み');
   $('restForm').hidden = !restOpen;
+  $('btnRestSave').textContent = isRest ? 'この内容で直す' : '休みで入れる';
+  if (restOpen) {
+    const o = overOf(periodOf(selected)), pd = paidOf(periodOf(selected));
+    $('wishInfo').textContent = `この月の差し引き残業(目安):${fmt(o.net)}${o.next ? `・来月へ繰り越す分 ${fmt(o.next)}` : ''}` +
+      `/有給の残り:${pd ? `${pd.days}日` : 'まだ入っていません'}`;
+  }
   // 自分で入れた先の休みだけ取り消せる(事務が入れた休みは事務へ)
   $('btnCancelRest').hidden = !(isRest && future && !byOffice);
 
@@ -463,10 +536,10 @@ function renderCalendar() {
 
     let body = '';
     if (st === 'done') {
-      body = `<span>${short(r.start)}</span><span>${short(r.end)}</span>`;
+      body = `<span>${short(r.start)}</span><span>${short(r.end)}</span>${r.restType === '振替出勤' ? '<span>振替</span>' : ''}`;
       done++; total += workMin(r);
     } else if (st === 'rest') {
-      body = '<span>休み</span>';
+      body = `<span>休み</span>${r.restType ? `<span>${esc(r.restType)}</span>` : ''}`;
     } else if (st === 'miss' && ymd(d) !== ymd(today)) {
       body = '<span>まだ</span>'; miss++;
     } else if (st === 'off' || (st === 'future' && !isWorkDay(d))) {
@@ -483,6 +556,25 @@ function renderCalendar() {
     `<div><b>${done}日</b><small>出勤した日</small></div>` +
     `<div><b>${fmt(total)}</b><small>働いた時間</small></div>` +
     `<div><b>${miss}日</b><small>まだの日</small></div>`;
+  renderOver();
+}
+
+// 残業の目安と有給の残り(見ている月の分)
+function renderOver() {
+  const p = viewPeriod;
+  const o = overOf(p), pd = paidOf(p);
+  const minus = m => m ? `−${fmt(m)}` : '0:00';
+  let h = '<div class="ot-title">残業の目安</div><table>' +
+    `<tr><td>残業</td><td>${fmt(o.over)}</td></tr>` +
+    `<tr><td>不足(8時間に足りない分)</td><td>${minus(o.lack)}</td></tr>` +
+    `<tr><td>休み分(相殺に使った分)</td><td>${minus(o.off)}</td></tr>` +
+    `<tr><td>先月からの繰り越し</td><td>${minus(o.carry)}</td></tr>` +
+    `<tr class="net"><td>差し引き残業</td><td>${fmt(o.net)}</td></tr>`;
+  if (o.next) h += `<tr class="next"><td>来月へ繰り越す分</td><td>${fmt(o.next)}</td></tr>`;
+  h += '</table>';
+  h += `<div class="paid">有給の残り:<b>${pd ? `${pd.days}日` : 'まだ入っていません'}</b>${pd ? `(${pd.month}月支給分の明細で合わせた数)` : ''}</div>`;
+  h += '<p>入れた日の分だけで計算した目安です。事務が確かめた数字とちがうことがあります。偶数の土曜・日曜・祝日に出た分は、まるごと残業に入ります(振替で出た日は、ふつうの出勤日として数えます)。</p>';
+  $('ot').innerHTML = h;
 }
 
 // LINE のお知らせ
@@ -569,7 +661,7 @@ function showPin(mode, r) {
 function applyState(r) {
   me = { name: r.name };
   data = r.days || {};
-  store = { cal: r.cal || {}, hol: r.hol || {}, closed: r.closed || {}, start: r.start || '' };
+  store = { cal: r.cal || {}, hol: r.hol || {}, closed: r.closed || {}, start: r.start || '', monthly: r.monthly || {} };
   $('who').textContent = `${me.name} さん`;
   const was = lineInfo.linked;
   lineInfo = r.line || { ready: false, linked: false };
@@ -648,16 +740,28 @@ async function send(fn, args, okMsg) {
 function saveRecord(rec) {
   const key = ymd(selected);
   const prev = data[key];
-  const msg = rec.kind === 'rest' ? `${md(selected)} を休みで入れました` : `${md(selected)} を${prev && prev.kind !== 'rest' ? '直しました' : '入れました'}`;
+  const msg = rec.kind === 'rest'
+    ? `${md(selected)} を${prev && prev.kind === 'rest' ? '直しました' : '休みで入れました'}`
+    : `${md(selected)} を${prev && prev.kind !== 'rest' ? '直しました' : '入れました'}`;
   send('wPut', [key, rec], msg);
 }
 
 $('btnUsual').addEventListener('click', () => saveRecord({ ...CONFIG.usual, kind: 'work', note: '' }));
 $('btnToggle').addEventListener('click', () => { formOpen = !formOpen; restOpen = false; $('form').dataset.for = ''; render(); });
-$('btnRest').addEventListener('click', () => { restOpen = !restOpen; formOpen = false; $('fRestNote').value = ''; render(); });
+$('btnRest').addEventListener('click', () => {
+  restOpen = !restOpen; formOpen = false;
+  // 入れてある休みを直すときは、前の理由と希望を出す。はじめては「事務と相談」
+  const r = data[ymd(selected)];
+  const cur = r && r.kind === 'rest' ? r : null;
+  $('fRestNote').value = cur ? (cur.note || '') : '';
+  const w = (cur && cur.wish) || '事務と相談';
+  document.querySelectorAll('input[name=wish]').forEach(i => { i.checked = i.value === w; });
+  render();
+});
 $('btnRestSave').addEventListener('click', () => {
-  // 有給か欠勤かと、休み分の時間は事務が決める(Google 側で、前に入っていた値を残す)
-  saveRecord({ kind: 'rest', note: $('fRestNote').value.trim() });
+  // 有給か欠勤かと、休み分の時間は事務が決める(Google 側で、前に入っていた値を残す)。ここで送るのは本人の希望だけ
+  const w = document.querySelector('input[name=wish]:checked');
+  saveRecord({ kind: 'rest', note: $('fRestNote').value.trim(), wish: w ? w.value : '' });
 });
 $('btnCancelRest').addEventListener('click', () => {
   // 先の日の休みの予定だけ、取り消せる(取り消したことは事務の「直した記録」に残る)
