@@ -448,7 +448,7 @@ function renderEntry() {
     status.textContent = t;
   } else if (isWork) {
     status.classList.add('done');
-    status.textContent = `入力ずみ:${short(r.start)}〜${short(r.end)}(休憩 ${short(r.brk)})` +
+    status.textContent = `入力済み:${short(r.start)}〜${short(r.end)}(休憩 ${short(r.brk)})` +
       (r.restType === '振替出勤' ? '。振替出勤(ふつうの出勤日として数えます)' : '');
   } else if (st === 'future') {
     status.textContent = isWorkDay(selected) ? `先の日です${holName(selected) ? '(' + holName(selected) + '・出勤日)' : ''}。休みの予定なら入れられます` : `先の日です(${holName(selected) ? holName(selected) + '・' : ''}休みの日)`;
@@ -684,12 +684,29 @@ async function load(quiet) {
     if (r.need === 'newpin') { setDev(''); return showPin('new', r); }
     if (r.need === 'pin') { setDev(''); return showPin('enter', r); }
     applyState(r);
+    jumpToMiss();
     showApp();
   } catch (e) {
     if (!quiet) showGate(e.msg || '読み込めませんでした', true);
   }
 }
 $('gateRetry').addEventListener('click', () => load());
+
+// LINE の入れ忘れのお知らせのリンク(&d=日付)から開いたとき:その日から、まだ入れていないいちばん古い日を選ぶ
+// (もう全部入れてあれば、いつもどおりきょう。開いた最初の1回だけ)
+let jumpFrom = '';
+function jumpToMiss() {
+  if (!jumpFrom) return;
+  const [y, m, dd] = jumpFrom.split('-').map(Number);
+  jumpFrom = '';
+  for (let d = new Date(y, m - 1, dd); d < today; d = addDays(d, 1)) {
+    if (beforeStart(d) || isClosed(d) || stateOf(d) !== 'miss') continue;
+    selected = d;
+    viewPeriod = periodOf(d);
+    formOpen = false; restOpen = false;
+    return;
+  }
+}
 
 $('pinForm').addEventListener('submit', async ev => {
   ev.preventDefault();
@@ -788,14 +805,15 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && !$('app').hidden && !busy) load(true);
 });
 
-// はじめ:専用リンクの ?k= を読む
-function start(k) {
+// はじめ:専用リンクの ?k= を読む(&d= があれば、入れ忘れの日を開く)
+function start(k, d) {
   LINK = k || '';
+  if (/^\d{4}-\d{2}-\d{2}$/.test(d || '')) jumpFrom = d;
   if (!LINK || (!IN_GOOGLE && !API)) { showGate('このリンクでは開けません。事務に聞いてください。'); return; }
   load();
 }
 if (IN_GOOGLE) {
-  google.script.url.getLocation(loc => start(loc && loc.parameter && loc.parameter.k));
+  google.script.url.getLocation(loc => start(loc && loc.parameter && loc.parameter.k, loc && loc.parameter && loc.parameter.d));
 } else {
   const q = new URLSearchParams(location.search);
   const s = q.get('s') || '';
@@ -803,7 +821,10 @@ if (IN_GOOGLE) {
   if (/^[A-Za-z0-9_-]{20,120}$/.test(s)) API = `https://script.google.com/macros/s/${s}/exec`;
   // 手元の試験用(このパソコンの中で開いたときだけ)
   if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname) && q.get('api')) API = q.get('api');
-  start(q.get('k'));
+  const d = q.get('d');
+  // &d= はアドレスから消しておく(このままホーム画面に置かれても、毎回その日に飛ばないように)
+  if (d) { q.delete('d'); try { history.replaceState(null, '', location.pathname + '?' + q.toString() + location.hash); } catch (e) { /* そのまま */ } }
+  start(q.get('k'), d);
 }
 </script>
 </body>
