@@ -23,6 +23,12 @@
     --off: #f0f1f3;
     --rest: #efeaf8;
     --rest-text: #6a4fa3;
+    --ot: #c9ebd6;
+    --ot-text: #145c33;
+    --early: #dff5f7;
+    --early-text: #0f6b75;
+    --hw: #dcecff;
+    --hw-text: #1f5fa8;
     --err: #c62828;
   }
   @media (prefers-color-scheme: dark) {
@@ -32,6 +38,7 @@
       --sun: #ff7b7b; --sat: #7fb0ff;
       --done: #1d3527; --done-text: #7fd6a2; --miss: #3a2c1a; --miss-text: #ffb766;
       --off: #262a31; --rest: #2c2540; --rest-text: #c3b0f0; --err: #ff7b7b;
+      --ot: #174a2e; --ot-text: #a6f0c4; --early: #163c40; --early-text: #8fe3ec; --hw: #1d3150; --hw-text: #9cc4ff;
     }
   }
   * { box-sizing: border-box; }
@@ -109,6 +116,12 @@
   .cell.done { background: var(--done); color: var(--done-text); }
   .cell.miss { background: var(--miss); color: var(--miss-text); }
   .cell.rest { background: var(--rest); color: var(--rest-text); }
+  /* 残業・早出・休日出勤(2026-12-14 案C:色分け+印) */
+  .cell.ot { background: var(--ot); color: var(--ot-text); }
+  .cell.early { background: var(--early); color: var(--early-text); }
+  .cell.hw { background: var(--hw); color: var(--hw-text); }
+  .cell .tags { display: flex; gap: 2px; }
+  .cell .tag { font-size: 10px; font-weight: 700; border-radius: 4px; padding: 0 3px; line-height: 1.4; background: var(--card); color: inherit; }
   .cell.future { opacity: .6; }
   .cell.out { visibility: hidden; }
   .cell.today { border-color: var(--sub); }
@@ -229,6 +242,9 @@
       <div class="grid" id="grid"></div>
       <div class="legend">
         <span style="--c: var(--done)">入れた日</span>
+        <span style="--c: var(--ot)">残業</span>
+        <span style="--c: var(--early)">早出</span>
+        <span style="--c: var(--hw)">休日出勤</span>
         <span style="--c: var(--miss)">まだの日</span>
         <span style="--c: var(--rest)">休んだ日</span>
         <span style="--c: var(--off)">休み・未定</span>
@@ -390,6 +406,17 @@ function paidOf(p) {
 const paidWhen = pd => pd.at ? `${Number(pd.at.slice(5, 7))}月${Number(pd.at.slice(8, 10))}日時点` : `${pd.month}月支給分`;
 
 // その日の状態
+// 出勤した日の見せ方:休日出勤は青、残業は濃い緑、早出は水色(早出して残業もした日は残業の色)。印は当てはまる分だけ出す
+const EARLY_BEFORE = 510;   // 8:30(始業)より前に出社したら早出
+function kindOfWork(d, r) {
+  if (!isWorkDay(d) && r.restType !== '振替出勤') return { cls: 'hw', tags: ['休出'] };
+  const ot = workMin(r) > DAY_MIN, early = toMin(r.start) < EARLY_BEFORE;
+  const tags = [];
+  if (ot) tags.push('残');
+  if (early) tags.push('早');
+  return { cls: ot ? 'ot' : early ? 'early' : 'done', tags };
+}
+
 function stateOf(d) {
   const r = data[ymd(d)];
   if (r) return r.kind === 'rest' ? 'rest' : 'done';
@@ -529,7 +556,9 @@ function renderCalendar() {
     if (d.getDay() === 0) cell.classList.add('sun');
     if (d.getDay() === 6) cell.classList.add('sat');
     if (holName(d)) cell.classList.add('hol');
-    if (st === 'done') cell.classList.add('done');
+    // 残業(8時間超え)・早出(8:30 より前に出社)・休日出勤(休みの日に出た。振替出勤は除く)
+    const kd = st === 'done' ? kindOfWork(d, r) : null;
+    if (kd) cell.classList.add(kd.cls);
     if (st === 'rest') cell.classList.add('rest');
     if (st === 'miss' && ymd(d) !== ymd(today)) cell.classList.add('miss');
     if (st === 'future') cell.classList.add('future');
@@ -538,7 +567,8 @@ function renderCalendar() {
 
     let body = '';
     if (st === 'done') {
-      body = `<span>${short(r.start)}</span><span>${short(r.end)}</span>${r.restType === '振替出勤' ? '<span>振替</span>' : ''}`;
+      body = `<span>${short(r.start)}</span><span>${short(r.end)}</span>${r.restType === '振替出勤' ? '<span>振替</span>' : ''}` +
+        (kd.tags.length ? `<span class="tags">${kd.tags.map(t => `<span class="tag">${t}</span>`).join('')}</span>` : '');
       done++; total += workMin(r);
     } else if (st === 'rest') {
       body = `<span>休み</span>${r.restType ? `<span>${esc(r.restType)}</span>` : ''}`;
