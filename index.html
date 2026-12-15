@@ -156,6 +156,14 @@
 
   /* LINE のお知らせ */
   .card-title { font-size: 17px; font-weight: 700; }
+  /* 使うときのお願い(2026-12-15) */
+  .rules summary { cursor: pointer; list-style: none; }
+  .rules summary::-webkit-details-marker { display: none; }
+  .rules summary::after { content: "▼ ひらく"; float: right; font-size: 13px; font-weight: 400; color: var(--sub); margin-top: 2px; }
+  .rules[open] summary::after { content: "▲ とじる"; }
+  .rules ul { margin: 10px 0 0; padding-left: 1.3em; display: grid; gap: 8px; font-size: 15px; line-height: 1.5; }
+  .rules .first { margin: 8px 0 0; font-size: 14px; color: var(--sub); }
+  .rules .big { margin-top: 12px; }
   a.big { box-sizing: border-box; text-align: center; text-decoration: none; }
   .steps { margin: 4px 0 0; padding-left: 1.4em; display: grid; gap: 14px; }
   .steps li { font-size: 15px; }
@@ -178,7 +186,6 @@
     <div class="app">出退勤</div>
     <div class="who" id="who"></div>
   </div>
-  <span class="badge">試し中</span>
 </header>
 
 <main>
@@ -281,6 +288,23 @@
         <button class="link" id="btnLineClose">とじる</button>
       </div>
       <button class="link" id="btnLineAgain" hidden>つなぎ直す(LINE を変えたとき)</button>
+    </section>
+
+    <!-- 使うときのお願い(はじめて開いたときだけ、上に開いた形で出す) -->
+    <section class="card" id="rulesCard">
+      <details class="rules" id="rules">
+        <summary class="card-title">使うときのお願い</summary>
+        <p class="first" id="rulesFirst" hidden>はじめに一度だけ読んでください。あとからも、画面のいちばん下で見られます。</p>
+        <ul>
+          <li>この画面のリンクは、あなた専用です。人に送ったり、見せたりしないでください</li>
+          <li>暗証番号に、誕生日や 1234 など当てられやすい番号を使わないでください</li>
+          <li>スマホには画面ロック(パスコード・指紋・顔)をかけてください</li>
+          <li>メモに病名など、くわしいことは書かなくて大丈夫です(「通院」などで十分です)</li>
+          <li>毎月15日で締めます。それまでに、入れ忘れの日も全部入れてください(入れ忘れは LINE でお知らせします)</li>
+          <li>スマホをなくしたとき・変えたとき・会社を辞めるときは、事務に知らせてください</li>
+        </ul>
+        <button class="big" id="rulesOk" type="button" hidden>読みました</button>
+      </details>
     </section>
   </div>
 </main>
@@ -691,7 +715,7 @@ function showPin(mode, r) {
   $('pin2Lbl').hidden = mode !== 'new';
   $('pinTitle').textContent = mode === 'new' ? '暗証番号を決めてください' : '暗証番号を入れてください';
   $('pinHint').textContent = mode === 'new'
-    ? 'はじめて開いたときだけ決めます。このスマホが覚えるので、次からは入れなくてよくなります。忘れたときは事務に作り直してもらえます。'
+    ? 'はじめて開いたときだけ決めます。このスマホが覚えるので、次からは入れなくてよくなります。忘れたときは事務に作り直してもらえます。誕生日や 1234・1111 など、当てられやすい番号は使わないでください。'
     : 'このスマホではまだ入れていないか、覚えていたことが消えました。決めた4桁を入れてください。';
   $('pinErr').textContent = r.locked ? `続けてまちがえたので、${r.locked} まで入れられません` : '';
   $('pinBtn').textContent = mode === 'new' ? 'この番号に決める' : '開く';
@@ -702,6 +726,14 @@ function applyState(r) {
   me = { name: r.name };
   data = r.days || {};
   store = { cal: r.cal || {}, hol: r.hol || {}, closed: r.closed || {}, start: r.start || '', monthly: r.monthly || {} };
+  // 締めた月で、自分の記録が1日もない月は出さない(あとから足した人は、まだ締めていない月から見える。2026-12-15 本人の希望)
+  if (store.start) {
+    let p = periodOf(new Date(store.start + 'T00:00:00'));
+    const keys = Object.keys(data);
+    for (let i = 0; i < 60 && store.closed[periodKey(p.end)] && !keys.some(k => k >= ymd(p.start) && k <= ymd(p.end)); i++) p = periodOf(addDays(p.end, 1));
+    if (ymd(p.start) > store.start) store.start = ymd(p.start);
+    if (beforeStart(viewPeriod.end)) viewPeriod = p;
+  }
   $('who').textContent = `${me.name} さん`;
   const was = lineInfo.linked;
   lineInfo = r.line || { ready: false, linked: false };
@@ -712,7 +744,28 @@ function showApp() {
   $('gate').hidden = true;
   $('app').hidden = false;
   render();
+  showRulesFirst();
 }
+// 使うときのお願い:このスマホで、はじめて開いたときだけ、いちばん上に開いた形で出す。「読みました」で下に戻す
+const rulesKey = () => 'kintai-rules-' + LINK;
+let rulesMem = false;
+function rulesSeen() { try { return !!localStorage.getItem(rulesKey()) || rulesMem; } catch (e) { return rulesMem; } }
+function showRulesFirst() {
+  if (rulesSeen() || !$('rulesOk').hidden) return;
+  $('app').prepend($('rulesCard'));
+  $('rules').open = true;
+  $('rulesFirst').hidden = false;
+  $('rulesOk').hidden = false;
+}
+$('rulesOk').addEventListener('click', () => {
+  rulesMem = true;
+  try { localStorage.setItem(rulesKey(), '1'); } catch (e) { /* 覚えられない環境でも、この間は出さない */ }
+  $('rules').open = false;
+  $('rulesFirst').hidden = true;
+  $('rulesOk').hidden = true;
+  $('app').append($('rulesCard'));
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+});
 async function load(quiet) {
   if (!quiet) showGate('読み込んでいます…');
   today = new Date(); today.setHours(0, 0, 0, 0);
