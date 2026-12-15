@@ -733,6 +733,7 @@ function applyState(r) {
     for (let i = 0; i < 60 && store.closed[periodKey(p.end)] && !keys.some(k => k >= ymd(p.start) && k <= ymd(p.end)); i++) p = periodOf(addDays(p.end, 1));
     if (ymd(p.start) > store.start) store.start = ymd(p.start);
     if (beforeStart(viewPeriod.end)) viewPeriod = p;
+    if (beforeStart(selected)) selected = new Date(p.start);   // 使い始めより前の日(締めた月のきょう)は開かず、使い始めの日を出す
   }
   $('who').textContent = `${me.name} さん`;
   const was = lineInfo.linked;
